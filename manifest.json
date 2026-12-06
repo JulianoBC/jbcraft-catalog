@@ -13,7 +13,7 @@
                                     "executable":  "launcher.exe"
                                 },
                      "author":  "JBCRAFT",
-                     "description":  "Launcher multi-app assinado: catÃƒÂ¡logo, licenÃƒÂ§as e agendador.",
+                     "description":  "Launcher multi-app assinado: catálogo, licenças e agendador.",
                      "artifacts":  {
                                        "windows-x64":  {
                                                            "url":  "https://github.com/JulianoBC/jbcraft-catalog/releases/download/launcher-v0.7.1/launcher-windows-x64.zip",
