@@ -99,6 +99,42 @@ jobs:
           mkdir -p dist
           gh release download "${TAG}" --repo "${APP_REPO}" --dir dist --clobber
 
+      - name: Varredura de segredos nos artefatos
+        # O que sobe para a release pública deste repo vira download do
+        # cliente. .env de runtime é legítimo (TalianeSITE embute um), mas
+        # chave sensível não pode vazar — aborta ANTES de espelhar.
+        shell: bash
+        run: |
+          set -euo pipefail
+          bad='SECRET|TOKEN|PASSWORD|PRIVATE|CREDENTIAL|API_KEY|DATABASE_URL'
+          fail=0
+          shopt -s nullglob globstar
+          # .env soltos em dist/
+          for f in dist/**/.env dist/.env; do
+            [ -f "$f" ] || continue
+            while IFS= read -r key; do
+              [ -n "$key" ] || continue
+              echo "SEGREDO em $f (chave: $key)" >&2; fail=1
+            done < <(grep -oiE '^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=' "$f" \
+                     | sed 's/[[:space:]]*=.*//' \
+                     | grep -iE "$bad" || true)
+          done
+          # .env dentro dos zips
+          for z in dist/*.zip; do
+            [ -f "$z" ] || continue
+            for entry in $(unzip -Z1 "$z" | grep -E '(^|/)\.env$' || true); do
+              while IFS= read -r key; do
+                [ -n "$key" ] || continue
+                echo "SEGREDO em $z!$entry (chave: $key)" >&2; fail=1
+              done < <(unzip -p "$z" "$entry" \
+                       | grep -oiE '^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=' \
+                       | sed 's/[[:space:]]*=.*//' \
+                       | grep -iE "$bad" || true)
+            done
+          done
+          [ "$fail" -eq 0 ] || { echo "artefato com segredo — publicação abortada" >&2; exit 1; }
+          echo "varredura ok"
+
       - name: Ler catalog-entry.json do app filho
         shell: bash
         env:
