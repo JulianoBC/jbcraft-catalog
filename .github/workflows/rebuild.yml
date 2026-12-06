@@ -78,7 +78,14 @@ jobs:
           fi
           echo "APP_REPO=${APP_REPO}" >> "$GITHUB_ENV"
           echo "TAG=${TAG}" >> "$GITHUB_ENV"
-          echo "VER=${TAG#v}" >> "$GITHUB_ENV"
+          # Versão = primeiro semver da tag. Cobre "v1.68.6" e prefixos de
+          # app como "classfrost-v0.6.4" (onde ${TAG#v} não removeria nada).
+          VER=$(printf '%s' "${TAG}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?' | head -n1)
+          if [ -z "${VER}" ]; then
+            echo "tag ${TAG} não contém versão semver" >&2
+            exit 1
+          fi
+          echo "VER=${VER}" >> "$GITHUB_ENV"
           echo "APP_NAME=${APP_REPO##*/}" >> "$GITHUB_ENV"
 
       - name: Baixar artefatos da Release
@@ -92,29 +99,6 @@ jobs:
           mkdir -p dist
           gh release download "${TAG}" --repo "${APP_REPO}" --dir dist --clobber
 
-      - name: Espelhar artefatos na Release pública do catálogo
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          # O repo filho é privado: as URLs da release dele NÃO servem o
-          # cliente. Os arquivos baixados viram assets de uma release pública
-          # deste repo (jbcraft-catalog) e é ESSA url que entra no manifesto.
-          CATALOG_RELEASE="${APP_NAME}-v${VER}"
-          gh release view "${CATALOG_RELEASE}" --repo "${{ github.repository }}" >/dev/null 2>&1 \
-            || gh release create "${CATALOG_RELEASE}" --repo "${{ github.repository }}" \
-                 --title "${APP_NAME} ${VER}" \
-                 --notes "Artefatos windows-x64 de ${APP_NAME} ${VER} (espelhados do repo privado via rebuild.yml)."
-          # Sobe todos os arquivos de dist/ (zips por plataforma + SHA256SUMS).
-          shopt -s nullglob
-          files=(dist/*)
-          if [ "${#files[@]}" -eq 0 ]; then echo "dist vazio"; exit 1; fi
-          for f in "${files[@]}"; do
-            gh release upload "${CATALOG_RELEASE}" "$f" --repo "${{ github.repository }}" --clobber
-          done
-          echo "RELEASE_TAG=${CATALOG_RELEASE}" >> "$GITHUB_ENV"
-
       - name: Ler catalog-entry.json do app filho
         shell: bash
         env:
@@ -124,6 +108,38 @@ jobs:
           gh api "repos/${APP_REPO}/contents/catalog-entry.json?ref=${TAG}" \
             --jq '.content' | base64 -d > entry.json
           jq . entry.json
+          # APP_ID é o id estável do app no catálogo (pode diferir do nome
+          # do repo — ex.: CongelarSalasJBC → classfrost). É ele que nomeia
+          # a release espelhada e entra no manifesto.
+          APP_ID=$(jq -r '.id' entry.json)
+          if [ -z "${APP_ID}" ] || [ "${APP_ID}" = "null" ]; then
+            echo "catalog-entry.json sem id" >&2
+            exit 1
+          fi
+          echo "APP_ID=${APP_ID}" >> "$GITHUB_ENV"
+
+      - name: Espelhar artefatos na Release pública do catálogo
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # O repo filho é privado: as URLs da release dele NÃO servem o
+          # cliente. Os arquivos baixados viram assets de uma release pública
+          # deste repo (jbcraft-catalog) e é ESSA url que entra no manifesto.
+          CATALOG_RELEASE="${APP_ID}-v${VER}"
+          gh release view "${CATALOG_RELEASE}" --repo "${{ github.repository }}" >/dev/null 2>&1 \
+            || gh release create "${CATALOG_RELEASE}" --repo "${{ github.repository }}" \
+                 --title "${APP_ID} ${VER}" \
+                 --notes "Artefatos windows-x64 de ${APP_ID} ${VER} (espelhados do repo privado via rebuild.yml)."
+          # Sobe todos os arquivos de dist/ (zips por plataforma + SHA256SUMS).
+          shopt -s nullglob
+          files=(dist/*)
+          if [ "${#files[@]}" -eq 0 ]; then echo "dist vazio"; exit 1; fi
+          for f in "${files[@]}"; do
+            gh release upload "${CATALOG_RELEASE}" "$f" --repo "${{ github.repository }}" --clobber
+          done
+          echo "RELEASE_TAG=${CATALOG_RELEASE}" >> "$GITHUB_ENV"
 
       - name: Montar artefatos e atualizar manifesto
         id: manifest
@@ -169,7 +185,7 @@ jobs:
             '.apps = ((.apps // []) | map(select(.id != $new.id)) + [$new])' \
             manifest.json > manifest.new
           mv manifest.new manifest.json
-          echo "manifesto atualizado para ${APP_NAME} ${TAG}"
+          echo "manifesto atualizado para ${APP_ID} ${VER}"
 
       - name: Gerar e assinar catalogo
         shell: bash
@@ -200,6 +216,6 @@ jobs:
             echo "catalogo sem mudancas; nada a publicar."
             exit 0
           fi
-          git commit -m "catalog: ${APP_NAME} ${TAG}"
+          git commit -m "catalog: ${APP_ID} ${TAG}"
           git push origin HEAD
           echo "catalogo assinado publicado; Pages/R2/CDN atualiza a partir dai."
