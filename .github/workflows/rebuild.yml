@@ -34,9 +34,12 @@ permissions:
   contents: write
 
 env:
-  # Ferramenta cataloggen (este projeto). D8: fixe uma tag/commit do repo da ferramenta.
-  TOOL_REPO: 'JulianoBC/ArquivandoDEV27/launcher'
+  # Ferramenta cataloggen: vive em LauncherMultiApp/cmd/cataloggen dentro do
+  # repo privado ArquivandoDEV27 — checkout sparse do subdir (repo-raiz
+  # não é módulo Go). RELEASE_READ_TOKEN precisa de contents:read nele.
+  TOOL_REPO: 'JulianoBC/ArquivandoDEV27'
   TOOL_REF: 'main'
+  TOOL_SUBDIR: 'LauncherMultiApp'
   # Nome do app como aparece na Release e no catalogo (o dono define o mapeamento).
   # Por padrao usa-se o nome do repositorio do app filho.
 
@@ -54,12 +57,14 @@ jobs:
           repository: ${{ env.TOOL_REPO }}
           ref: ${{ env.TOOL_REF }}
           path: .tool
+          sparse-checkout: ${{ env.TOOL_SUBDIR }}
+          token: ${{ secrets.RELEASE_READ_TOKEN }}
 
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: .tool/go.mod
-          cache-dependency-path: .tool/go.sum
+          go-version-file: .tool/${{ env.TOOL_SUBDIR }}/go.mod
+          cache-dependency-path: .tool/${{ env.TOOL_SUBDIR }}/go.sum
 
       - name: Resolver gatilho
         id: ctx
@@ -235,7 +240,7 @@ jobs:
             echo "CATALOG_SIGNING_KEY ausente; abortando para nao publicar catalogo sem assinar." >&2
             exit 1
           fi
-          ( cd .tool && go run ./cmd/cataloggen sign \
+          ( cd ".tool/${TOOL_SUBDIR}" && go run ./cmd/cataloggen sign \
               -input "${GITHUB_WORKSPACE}/manifest.json" \
               -out "${GITHUB_WORKSPACE}" )
           # Auto-verificacao com a chave publica derivada da privada (cataloggen ja faz).
