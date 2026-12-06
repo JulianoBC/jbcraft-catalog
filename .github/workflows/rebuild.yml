@@ -3,10 +3,14 @@
 # COMO USAR (coloque em .github/workflows/rebuild.yml no repo central):
 #   - Ouve repository_dispatch do tipo `app-released` (disparado pelo workflow de
 #     release de cada app filho) e workflow_dispatch manual.
-#   - Baixa os artefatos da Release da tag (autenticado, cota de 5.000 req/h),
-#     computa SHA-256 e tamanho, atualiza o manifesto e regenera
-#     catalog.json + catalog.json.sig com a ferramenta Go `cataloggen`.
-#   - Publica o par assinado (commit no repo estatico / Pages / R2).
+#   - Baixa os artefatos da Release da tag do app filho (autenticado via
+#     RELEASE_READ_TOKEN — o repo do app é privado),
+#   - espelha os arquivos numa Release pública DESTE repo (jbcraft-catalog) —
+#     as URLs do manifesto apontam para cá, nunca para o repo privado,
+#   - computa SHA-256 e tamanho a partir dos SHA256SUMS-<alvo>.txt do filho,
+#   - atualiza o manifesto e regenera catalog.json + catalog.json.sig com a
+#     ferramenta Go `cataloggen`,
+#   - publica o par assinado (commit no repo estatico / Pages / R2).
 #
 # Este arquivo descreve o pipeline; nao e executado por este pacote. Nenhum
 # segredo real e versionado: apenas nomes de secrets. O cliente NUNCA chama
@@ -35,7 +39,6 @@ env:
   TOOL_REF: 'main'
   # Nome do app como aparece na Release e no catalogo (o dono define o mapeamento).
   # Por padrao usa-se o nome do repositorio do app filho.
-  ARTIFACT_URL_BASE: 'https://github.com'
 
 jobs:
   rebuild:
@@ -89,6 +92,29 @@ jobs:
           mkdir -p dist
           gh release download "${TAG}" --repo "${APP_REPO}" --dir dist --clobber
 
+      - name: Espelhar artefatos na Release pública do catálogo
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # O repo filho é privado: as URLs da release dele NÃO servem o
+          # cliente. Os arquivos baixados viram assets de uma release pública
+          # deste repo (jbcraft-catalog) e é ESSA url que entra no manifesto.
+          CATALOG_RELEASE="${APP_NAME}-v${VER}"
+          gh release view "${CATALOG_RELEASE}" --repo "${{ github.repository }}" >/dev/null 2>&1 \
+            || gh release create "${CATALOG_RELEASE}" --repo "${{ github.repository }}" \
+                 --title "${APP_NAME} ${VER}" \
+                 --notes "Artefatos windows-x64 de ${APP_NAME} ${VER} (espelhados do repo privado via rebuild.yml)."
+          # Sobe todos os arquivos de dist/ (zips por plataforma + SHA256SUMS).
+          shopt -s nullglob
+          files=(dist/*)
+          if [ "${#files[@]}" -eq 0 ]; then echo "dist vazio"; exit 1; fi
+          for f in "${files[@]}"; do
+            gh release upload "${CATALOG_RELEASE}" "$f" --repo "${{ github.repository }}" --clobber
+          done
+          echo "RELEASE_TAG=${CATALOG_RELEASE}" >> "$GITHUB_ENV"
+
       - name: Ler catalog-entry.json do app filho
         shell: bash
         env:
@@ -113,7 +139,9 @@ jobs:
               path="dist/${file}"
               [ -f "$path" ] || continue
               size=$(wc -c < "$path" | tr -d ' ')
-              url="${ARTIFACT_URL_BASE}/${APP_REPO}/releases/download/${TAG}/${file}"
+              # URL pública: release espelhada NESTE repo (o filho é privado
+              # e daria 404 no cliente). O nome do arquivo é preservado.
+              url="https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/${file}"
               artifacts=$(jq -cn \
                 --arg t "$target" --arg u "$url" --arg s "$sha" --argjson n "$size" \
                 --argjson acc "$artifacts" \
