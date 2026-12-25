@@ -29,15 +29,16 @@
                      "requiresLicense":  true,
                      "entitlementSlug":  "talianesites",
                      "repository":  "JulianoBC/TalianeSites",
-                     "latestVersion":  "1.68.6",
+                     "latestVersion":  "1.68.7",
                      "launch":  {
-                                    "executable":  "COMECEaqui.exe"
+                                    "executable":  "COMECEaqui.exe",
+                                    "ipcProtocol":  "named-pipe-v1"
                                 },
                      "artifacts":  {
                                        "windows-x64":  {
-                                                           "url":  "https://github.com/JulianoBC/jbcraft-catalog/releases/download/talianesites-v1.68.6/talianesites-windows-x64.zip",
-                                                           "sha256":  "34aa60ba6a3d5c06529d77cb057bdf7b50ea68ba7a0e230a8af5440fadc39e62",
-                                                           "sizeBytes":  16590814
+                                                           "url":  "https://github.com/JulianoBC/jbcraft-catalog/releases/download/talianesites-v1.68.7/talianesites-windows-x64.zip",
+                                                           "sha256":  "8163b3ca745a10ba4ce001a54f23f9f0281ee3ca90fcde3a85fff8a3d31db966",
+                                                           "sizeBytes":  16802288
                                                        }
                                    }
                  }
